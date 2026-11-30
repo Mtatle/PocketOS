@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Start','Finish')][string]$Action,
-    [Parameter(Mandatory)][ValidateSet('Standby','HotspotIdle','HotspotLoad')][string]$Mode,
+    [Parameter(Mandatory)][ValidateSet('Standby','HotspotIdle','HotspotLoad','Daily')][string]$Mode,
     [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Run = '01',
     [string]$AdbPath
 )
@@ -20,7 +20,9 @@ function Read-Endpoint {
 dumpsys batterystats --charged -c | awk -F, '$3=="l" && ($4=="bt" || $4=="dc" || $4=="m") && $0 ~ /^[0-9,lbtcdm.-]+$/ {print}'
 dumpsys battery | grep -Ei '^ *(level|temperature|charge counter|(AC|USB|Wireless) powered): (true|false|-?[0-9]+)$'
 awk '{printf "uptime_ms=%.0f\n", $1 * 1000}' /proc/uptime
-for name in wifi_on mobile_data; do printf '%s=' "$name"; settings get global "$name"; done
+for name in wifi_on mobile_data low_power; do printf '%s=' "$name"; settings get global "$name"; done
+printf 'screen_off_timeout='
+settings --user 0 get system screen_off_timeout
 dumpsys -t 4 wifi | awk '
     /SoftApTetheredEvents:/ {tethered=1; next}
     /SoftApLocalOnlyEvents:/ {tethered=0}
@@ -41,6 +43,8 @@ getprop gsm.network.type | grep -E '^[a-zA-Z0-9,+ -]+$'
     $uptime = $lines | Where-Object { $_ -match '^uptime_ms=\d+$' } | Select-Object -First 1
     $wifiClient = $lines | Where-Object { $_ -match '^wifi_on=\d+$' } | Select-Object -First 1
     $mobileData = $lines | Where-Object { $_ -match '^mobile_data=\d+$' } | Select-Object -First 1
+    $powerSaver = $lines | Where-Object { $_ -match '^low_power=[01]$' } | Select-Object -First 1
+    $timeout = $lines | Where-Object { $_ -match '^screen_off_timeout=\d+$' } | Select-Object -First 1
     $events = @(foreach ($line in $lines) {
         if ($line -match '^event_type=([0-2]),time_stamp_millis=(\d+),num_connected_clients=(\d+)$') {
             [pscustomobject]@{ Type = [int]$Matches[1]; TimeMs = [long]$Matches[2]; Clients = [int]$Matches[3] }
@@ -64,6 +68,8 @@ getprop gsm.network.type | grep -E '^[a-zA-Z0-9,+ -]+$'
         DeviceUptimeMs = $(if ($uptime) { [long]($uptime -replace '^uptime_ms=', '') })
         WifiClientSetting = $(if ($wifiClient) { [int]($wifiClient -replace '^wifi_on=', '') })
         MobileDataSetting = $(if ($mobileData) { [int]($mobileData -replace '^mobile_data=', '') })
+        BatterySaver = $(if ($powerSaver) { [int]($powerSaver -replace '^low_power=', '') })
+        ScreenTimeoutMs = $(if ($timeout) { [long]($timeout -replace '^screen_off_timeout=', '') })
         HotspotClients = $(if ($events.Count) { $events[-1].Clients })
         HotspotEvents = $events
         Radio = @($lines | Where-Object { $_ -match '^[A-Za-z][A-Za-z0-9,+ -]*$' }) | Select-Object -Last 1
@@ -71,18 +77,23 @@ getprop gsm.network.type | grep -E '^[a-zA-Z0-9,+ -]+$'
 }
 
 $end = Read-Endpoint
-$expectedAp = if ($Mode -eq 'Standby') { 11 } else { 13 }
+$expectedAp = switch ($Mode) {
+    'Standby' { 11 }
+    'Daily' { $null }
+    default { 13 }
+}
 if ($Action -eq 'Start') {
-    if ($null -ne $end.Hotspot -and $end.Hotspot -ne $expectedAp) {
+    if ($null -ne $expectedAp -and $null -ne $end.Hotspot -and $end.Hotspot -ne $expectedAp) {
         throw "Hotspot state $($end.Hotspot) does not match $Mode. Set the mode before sampling."
     }
-    if ($Mode -ne 'Standby' -and $null -ne $end.HotspotClients -and $end.HotspotClients -eq 0) {
+    if ($expectedAp -eq 13 -and $null -ne $end.HotspotClients -and $end.HotspotClients -eq 0) {
         throw 'Connect a hotspot client before starting this run.'
     }
     if (Test-Path -LiteralPath $startFile) { throw 'A start already exists. Finish it or choose a new run ID.' }
     $end.PSObject.Properties.Remove('HotspotEvents')
     $end | ConvertTo-Json | Set-Content -LiteralPath $startFile -Encoding UTF8
-    "Started $Mode $Run at $($end.Level)% ($($end.TemperatureC) C). Unplug USB promptly and let the screen sleep."
+    $workload = if ($Mode -eq 'Daily') { 'Use the phone normally while unplugged.' } else { 'Unplug USB promptly and let the screen sleep.' }
+    "Started $Mode $Run at $($end.Level)% ($($end.TemperatureC) C). $workload"
     return
 }
 
@@ -102,15 +113,24 @@ if ($elapsedMs -le 0 -or $ms -le 0 -or (@($discharge,$offMs,$awakeMs,$radioMs) |
 }
 $onBatteryPercent = 100 * $ms / $elapsedMs
 $screenOffPercent = 100 * $offMs / $ms
-$minimumMinutes = if ($Mode -eq 'Standby') { 60 } else { 20 }
-$apObserved = $start.Hotspot -eq $expectedAp -and $end.Hotspot -eq $expectedAp
-$apMismatch = ($null -ne $start.Hotspot -and $start.Hotspot -ne $expectedAp) -or
-              ($null -ne $end.Hotspot -and $end.Hotspot -ne $expectedAp)
+$minimumMinutes = switch ($Mode) {
+    'Standby' { 60 }
+    'Daily' { 240 }
+    default { 20 }
+}
+$apObserved = $null -ne $expectedAp -and $start.Hotspot -eq $expectedAp -and $end.Hotspot -eq $expectedAp
+$apMismatch = $null -ne $expectedAp -and (
+    ($null -ne $start.Hotspot -and $start.Hotspot -ne $expectedAp) -or
+    ($null -ne $end.Hotspot -and $end.Hotspot -ne $expectedAp))
 $apEvents = @(if ($null -ne $start.DeviceUptimeMs -and $end.DeviceUptimeMs -gt $start.DeviceUptimeMs) {
     $end.HotspotEvents | Where-Object { $_.TimeMs -ge $start.DeviceUptimeMs -and $_.TimeMs -le $end.DeviceUptimeMs }
 })
-$apInterrupted = if ($Mode -eq 'Standby') { @($apEvents | Where-Object Type -eq 0).Count -gt 0 }
-                 else { @($apEvents | Where-Object { $_.Type -eq 1 -or ($_.Type -eq 2 -and $_.Clients -eq 0) }).Count -gt 0 }
+$apInterrupted = switch ($expectedAp) {
+    11 { @($apEvents | Where-Object Type -eq 0).Count -gt 0 }
+    13 { @($apEvents | Where-Object { $_.Type -eq 1 -or ($_.Type -eq 2 -and $_.Clients -eq 0) }).Count -gt 0 }
+    default { $false }
+}
+$levelDrop = if ($null -ne $start.Level -and $null -ne $end.Level) { $start.Level - $end.Level }
 $result = [pscustomobject]@{
     Mode = $Mode; Run = $Run
     StartUtc = $start.CapturedUtc; EndUtc = $end.CapturedUtc
@@ -123,17 +143,21 @@ $result = [pscustomobject]@{
     ScreenOffAwakeMinutes = [math]::Round($awakeMs / 60000, 2)
     RadioActiveMinutes = [math]::Round($radioMs / 60000, 2)
     StartLevel = $start.Level; EndLevel = $end.Level
+    DischargePercentagePoints = $levelDrop
+    PercentagePointsPerHour = $(if ($null -ne $levelDrop) { [math]::Round($levelDrop * 3600000 / $ms, 2) })
     StartTempC = $start.TemperatureC; EndTempC = $end.TemperatureC
     StartRadio = $start.Radio; EndRadio = $end.Radio
     StartHotspotState = $start.Hotspot; EndHotspotState = $end.Hotspot
     StartWifiClientSetting = $start.WifiClientSetting; EndWifiClientSetting = $end.WifiClientSetting
     StartMobileDataSetting = $start.MobileDataSetting; EndMobileDataSetting = $end.MobileDataSetting
+    StartBatterySaver = $start.BatterySaver; EndBatterySaver = $end.BatterySaver
+    StartScreenTimeoutMs = $start.ScreenTimeoutMs; EndScreenTimeoutMs = $end.ScreenTimeoutMs
     StartHotspotClientCount = $start.HotspotClients; EndHotspotClientCount = $end.HotspotClients
     HotspotEndpointsConfirmed = $apObserved
     HotspotStateMismatch = $apMismatch
     HotspotConditionInterrupted = $apInterrupted
     MeetsDurationAndCoverage = $ms -ge $minimumMinutes * 60000 -and $onBatteryPercent -ge 90 -and
-        $onBatteryPercent -le 105 -and $screenOffPercent -ge 90
+        $onBatteryPercent -le 105 -and ($Mode -eq 'Daily' -or $screenOffPercent -ge 90)
 }
 $result | ConvertTo-Json | Set-Content -LiteralPath $resultFile -Encoding UTF8
 $result

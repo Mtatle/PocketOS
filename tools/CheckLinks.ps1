@@ -9,8 +9,10 @@ echo USB_FUNCTIONS
 getprop sys.usb.state
 echo RADIO
 getprop gsm.network.type
+echo OFFLOAD_SETTING
+settings get global tether_offload_disabled
 echo TETHERING
-dumpsys -t 4 connectivity tethering | grep -oEi '(rndis[0-9]+|usb[0-9]+|wlan[0-9]+|swlan[0-9]+) - (available|tethered|unavailable|localonly)|Upstream wanted: (true|false)|lastError = [0-9]+' | sort -u
+dumpsys -t 4 connectivity tethering | grep -oEi '(rndis[0-9]+|usb[0-9]+|wlan[0-9]+|swlan[0-9]+) - (available|tethered|unavailable|localonly)|Upstream wanted: (true|false)|lastError = [0-9]+|Offload disabled|Offload HALs (not )?started|Current upstream interface\(s\): (\[[a-z_0-9, ]+\]|null)' | sort -u
 dumpsys -t 4 wifi | grep -oE 'mWifiApState[:= ]+[0-9]+' | sort -u
 echo DEFAULT_ROUTE_INTERFACE
 ip route get 1.1.1.1 | grep -oE 'dev (rmnet[0-9]+|wlan[0-9]+|swlan[0-9]+)' | head -1
@@ -21,7 +23,7 @@ if ($ProbeInternet) {
     Invoke-PocketShell 'ping -c 2 -W 2 1.1.1.1 | grep -oE "[0-9]+ packets transmitted, [0-9]+ received"'
 }
 
-$adapters = @(Get-NetAdapter -IncludeHidden | Where-Object { $_.InterfaceDescription -match 'RNDIS' })
+$adapters = @(Get-NetAdapter -IncludeHidden | Where-Object { $_.InterfaceDescription -match 'RNDIS|Remote NDIS' })
 if (!$adapters.Count) { 'Windows RNDIS adapter not enumerated.' }
 foreach ($adapter in $adapters) {
     "Windows RNDIS link: $($adapter.Status)"

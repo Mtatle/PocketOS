@@ -17,4 +17,17 @@
         <item name="android:statusBarColor">#1E2022</item>
         <item name="android:navigationBarColor">#1E2022</item>
     </style>
+    <style name="ObjectLight" parent="PocketTheme">
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:colorAccent">#161512</item>
+        <item name="android:windowBackground">#F1EEE7</item>
+        <item name="android:statusBarColor">#F1EEE7</item>
+        <item name="android:navigationBarColor">#F1EEE7</item>
+    </style>
+    <style name="ObjectDark" parent="PocketDark">
+        <item name="android:colorAccent">#F1EBE1</item>
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:navigationBarColor">#000000</item>
+    </style>
 </resources>

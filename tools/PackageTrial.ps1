@@ -1,7 +1,7 @@
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact='High')]
 param(
     [ValidateSet('Review','Disable','Restore')][string]$Action = 'Review',
-    [ValidateSet('com.netflix.partner.activation','com.samsung.android.app.watchmanagerstub','com.google.android.apps.tachyon')][string]$Package,
+    [string]$Package,
     [string]$AdbPath
 )
 
@@ -12,7 +12,40 @@ $allowed = [ordered]@{
     'com.netflix.partner.activation' = 'Netflix activation preload'
     'com.samsung.android.app.watchmanagerstub' = 'Galaxy Watch setup stub'
     'com.google.android.apps.tachyon' = 'Google Duo / Meet (consumer)'
+    'com.facebook.appmanager' = 'Meta preload app manager'
+    'com.facebook.services' = 'Meta preload services'
+    'com.facebook.system' = 'Meta preload installer'
+    'com.samsung.android.app.galaxyfinder' = 'Samsung Home search (Finder)'
+    'com.google.android.youtube' = 'YouTube'
+    'com.google.android.gm' = 'Gmail'
+    'com.google.android.apps.maps' = 'Google Maps'
+    'com.google.android.projection.gearhead' = 'Android Auto'
+    'com.google.android.googlequicksearchbox' = 'Google app and Assistant'
+    'com.android.chrome' = 'Chrome browser (separate from Android System WebView)'
+    'com.google.android.feedback' = 'Google Feedback'
+    'com.google.android.printservice.recommendation' = 'Google print service recommendations'
+    'com.google.android.syncadapters.calendar' = 'Google Calendar sync'
+    'com.google.android.gms.location.history' = 'Google Location History opt-in app'
+    'com.samsung.android.app.reminder' = 'Samsung Reminder'
+    'com.samsung.android.calendar' = 'Samsung Calendar'
+    'com.sec.android.daemonapp' = 'Samsung Weather'
+    'com.sec.android.app.fm' = 'Samsung FM radio'
+    'com.samsung.android.rubin.app' = 'Samsung Customization Service'
+    'com.samsung.android.drivelink.stub' = 'Samsung DriveLink stub'
+    'com.sec.android.widgetapp.webmanual' = 'Samsung web user manual'
+    'com.samsung.android.app.camera.sticker.facear.preload' = 'Camera face sticker preload'
+    'com.samsung.android.app.camera.sticker.stamp.preload' = 'Camera stamp sticker preload'
+    'com.samsung.android.app.dofviewer' = 'Gallery depth viewer'
+    'com.samsung.android.app.siofviewer' = 'Gallery shot viewer'
+    'com.samsung.android.emojiupdater' = 'Samsung emoji updater'
+    'com.samsung.android.allshare.service.fileshare' = 'Samsung AllShare file sharing'
+    'com.samsung.android.allshare.service.mediashare' = 'Samsung AllShare media sharing'
+    'com.samsung.android.video' = 'Samsung Video Player'
+    'com.samsung.app.newtrim' = 'Samsung video trimmer'
+    'com.samsung.storyservice' = 'Gallery story generator'
+    'com.samsung.android.game.gametools' = 'Samsung Game Tools'
 }
+if ($Package -and !$allowed.Contains($Package)) { throw 'This package is outside the reviewed Galaxy A20 allowlist.' }
 $firmware = (Invoke-PocketAdb shell getprop ro.build.fingerprint).Trim()
 if ($firmware -ne 'samsung/a20dd/a20:10/QP1A.190711.020/A205FXXU7BTD3:user/release-keys') {
     throw 'The package allowlist is scoped to the investigated SM-A205F firmware.'

@@ -34,8 +34,10 @@ public final class TetherHelper {
         try {
             switch (args[0]) {
                 case "status": status(); break;
-                case "on": change(true); break;
-                case "off": change(false); break;
+                case "on": change(true, true); break;
+                case "off": change(false, true); break;
+                case "auto-on": change(true, false); break;
+                case "auto-off": change(false, false); break;
                 default: System.exit(2);
             }
         } catch (Exception | LinkageError failure) {
@@ -58,12 +60,12 @@ public final class TetherHelper {
             .invoke(binder("wifi", WIFI_MANAGER));
     }
 
-    private static void change(boolean enable) throws Exception {
+    private static void change(boolean enable, boolean waitForState) throws Exception {
         int target = enable ? AP_ON : AP_OFF;
         int state = wifiState();
         if (state == target) {
             System.out.println("RESULT=0");
-            status(state);
+            if (waitForState) status(state);
             return;
         }
         if (state != AP_OFF && state != AP_ON && state != AP_FAILED) {
@@ -89,8 +91,13 @@ public final class TetherHelper {
             // Keep the system provisioning UI and entitlement path enabled.
             type.getMethod("startTethering", int.class, ResultReceiver.class, boolean.class, String.class)
                 .invoke(connectivity, WIFI, callback, true, CALLING_PACKAGE);
-            completed.await(12, TimeUnit.SECONDS);
+            if (waitForState) completed.await(12, TimeUnit.SECONDS);
             requestResult = result.get();
+        }
+        if (!waitForState) {
+            // A provisioning callback can arrive later. This reports submission, never the AP state.
+            System.out.println("RESULT=" + (requestResult > 0 ? requestResult : 0));
+            return;
         }
         state = wifiState();
         if (requestResult <= 0) {

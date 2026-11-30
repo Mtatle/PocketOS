@@ -1,2 +1,28 @@
-.pocketos/
-out/
+# Device journals and build output
+/.pocketos/
+/out/
+/design-exploration/
+*.apk
+*.apk.idsig
+*.aab
+
+# Local SDK and editor files
+/.gradle/
+**/build/
+local.properties
+/.idea/
+/.vscode/
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+
+# Secrets and signing material
+.env
+.env.*
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pk8
+*.pem

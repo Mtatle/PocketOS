@@ -2,13 +2,9 @@ package os.pocket.home;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.ColorFilter;
 import android.graphics.Paint;
-import android.graphics.PixelFormat;
-import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewParent;
@@ -177,85 +173,11 @@ final class Panel {
         }
     }
 
-    /** A raised key face with a solid lower lip; pressed, it sinks flush with the plate. */
-    static final class KeyFace extends Drawable {
-        private final Tones tones;
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF shape = new RectF();
-        private final float dp;
-        private boolean pressed, focused;
-
-        KeyFace(Tones tones, float density) {
-            this.tones = tones;
-            dp = density;
-        }
-
-        float lip() { return 3 * dp; }
-
-        @Override public void draw(Canvas canvas) {
-            Rect b = getBounds();
-            float radius = 4 * dp;
-            if (pressed) {
-                paint.setColor(tones.sunk);
-                shape.set(b.left, b.top + lip(), b.right, b.bottom);
-                canvas.drawRoundRect(shape, radius, radius, paint);
-            } else {
-                paint.setColor(tones.lip);
-                shape.set(b);
-                canvas.drawRoundRect(shape, radius, radius, paint);
-                paint.setColor(tones.edge);
-                shape.set(b.left, b.top, b.right, b.bottom - lip());
-                canvas.drawRoundRect(shape, radius, radius, paint);
-                paint.setColor(tones.face);
-                shape.set(b.left, b.top + dp, b.right, b.bottom - lip());
-                canvas.drawRoundRect(shape, radius, radius, paint);
-            }
-            if (focused) {
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(2 * dp);
-                paint.setColor(tones.accent);
-                shape.set(b.left + dp, b.top + dp, b.right - dp, b.bottom - dp);
-                canvas.drawRoundRect(shape, radius, radius, paint);
-                paint.setStyle(Paint.Style.FILL);
-            }
-        }
-
-        @Override public boolean isStateful() { return true; }
-
-        @Override protected boolean onStateChange(int[] state) {
-            boolean nextPressed = false, nextFocused = false;
-            for (int value : state) {
-                if (value == android.R.attr.state_pressed) nextPressed = true;
-                if (value == android.R.attr.state_focused) nextFocused = true;
-            }
-            if (nextPressed == pressed && nextFocused == focused) return false;
-            pressed = nextPressed;
-            focused = nextFocused;
-            invalidateSelf();
-            return true;
-        }
-
-        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); invalidateSelf(); }
-        @Override public void setColorFilter(ColorFilter filter) { paint.setColorFilter(filter); invalidateSelf(); }
-        @SuppressWarnings("deprecation") @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
-    }
-
-    /** A shortcut key: its engraving sinks with the face while pressed. */
     static final class Key extends LinearLayout {
-        private final float travel;
-
-        Key(Context context, KeyFace face) {
+        Key(Context context) {
             super(context);
-            travel = face.lip();
             setOrientation(VERTICAL);
-            setBackground(face);
-            setClickable(true);
             setFocusable(true);
-        }
-
-        @Override public void setPressed(boolean pressed) {
-            super.setPressed(pressed);
-            for (int i = 0; i < getChildCount(); i++) getChildAt(i).setTranslationY(pressed ? travel : 0);
         }
 
         @Override public CharSequence getAccessibilityClassName() { return android.widget.Button.class.getName(); }

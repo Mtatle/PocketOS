@@ -5,8 +5,10 @@ function Initialize-PocketAdb([string]$Path) {
         if ($command) { $Path = $command.Source }
         else {
             $Path = Join-Path $env:LOCALAPPDATA 'PocketOS\toolchain\platform-tools\adb.exe'
-            if (!(Test-Path -LiteralPath $Path)) { $Path = Join-Path $env:TEMP 'PocketOS-adb-20261130\platform-tools\adb.exe' }
         }
+    }
+    if (!(Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw 'Install Android Platform Tools, add adb.exe to PATH, or pass -AdbPath.'
     }
     $script:PocketAdb = (Resolve-Path -LiteralPath $Path -ErrorAction Stop).Path
     $targets = @(& $script:PocketAdb -d get-serialno 2>$null)

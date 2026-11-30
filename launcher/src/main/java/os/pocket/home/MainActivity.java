@@ -8,12 +8,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.content.res.ColorStateList;
 import android.content.res.Configuration;
-import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.net.TrafficStats;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
@@ -21,17 +17,15 @@ import android.os.BatteryManager;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.provider.Telephony;
-import android.text.SpannableString;
-import android.text.Spanned;
 import android.text.format.Formatter;
-import android.text.style.ForegroundColorSpan;
-import android.util.TypedValue;
+import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.FrameLayout;
+import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ScrollView;
+import android.widget.TextClock;
 import android.widget.TextView;
 
 import java.io.BufferedReader;
@@ -51,6 +45,9 @@ public final class MainActivity extends Activity {
     private static final int AP_ON = 13;
     private static final int AP_FAILED = 14;
     private static final int UNKNOWN = -1;
+    private static final int STATUS_HIDDEN = 0;
+    private static final int STATUS_POCKETOS = 1;
+    private static final int STATUS_SAMSUNG = 2;
 
     private SharedPreferences preferences;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -59,20 +56,19 @@ public final class MainActivity extends Activity {
     private int generation;
     private int ap = UNKNOWN;
     private int clients = UNKNOWN;
+    private int statusMode;
     private long hotspotBytes = UNKNOWN;
-    private Panel.Tones tones;
+    private ObjectDashboard dashboard;
+    private int paper, ink;
     private Typeface plex;
     private String wifiBands;
-    private Icon refresh;
-    private Panel.Rocker hotspotSwitch;
-    private TextView wordmark, hotspotStatus, batteryValue, dataValue, feedback;
+    private TextView statusBattery;
 
     private final BroadcastReceiver readings = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (Intent.ACTION_BATTERY_CHANGED.equals(intent.getAction())) {
                 showBattery(intent);
             } else if (AP_CHANGED.equals(intent.getAction())) {
-                if (getIntent().getIntExtra("preview", 0) != 0) return; // PREVIEW-ONLY
                 int newState = intent.getIntExtra("wifi_state", UNKNOWN);
                 if (newState < AP_DISABLING || newState > AP_FAILED) return;
                 if (newState != ap) {
@@ -92,17 +88,14 @@ public final class MainActivity extends Activity {
         boolean systemDark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
             == Configuration.UI_MODE_NIGHT_YES;
         boolean dark = "dark".equals(appearance) || ("system".equals(appearance) && systemDark);
-        setTheme(dark ? R.style.PocketDark : R.style.PocketTheme);
+        setTheme(dark ? R.style.ObjectDark : R.style.ObjectLight);
         super.onCreate(savedState);
-        // Graphite switch plate (dark) and pale stone plate (light); one signal green marks "on".
-        tones = dark
-            ? new Panel.Tones(tone("1E2022"), tone("111213"), tone("2E3135"), tone("3D4146"), tone("151617"),
-                tone("191B1D"), tone("E3E5E7"), tone("969CA1"), tone("8EE6A8"), tone("0F2A19"))
-            : new Panel.Tones(tone("D8DADB"), tone("ABB0B4"), tone("E9EBEC"), tone("F8F9F9"), tone("A3A8AC"),
-                tone("C6C9CC"), tone("1C1F22"), tone("555B60"), tone("1D7044"), tone("FFFFFF"));
+        statusMode = preferences.getInt("status_bar", STATUS_HIDDEN);
+        paper = dark ? 0xff000000 : 0xfff1eee7;
+        ink = dark ? 0xfff1ebe1 : 0xff161512;
         plex = getResources().getFont(R.font.plex_mono_medium);
         wifiBands = readWifiBands();
-        setContentView(createScreen());
+        setContentView(createWindowContent(dark));
         showUsage();
         renderHotspot();
     }
@@ -119,8 +112,6 @@ public final class MainActivity extends Activity {
             renderHotspot();
         }
         showUsage();
-        int forced = getIntent().getIntExtra("preview", 0); // PREVIEW-ONLY
-        if (forced != 0) { ap = forced; clients = 2; hotspotBytes = 14_800_000L; renderHotspot(); showUsage(); return; }
         if (directEnabled() && !busy) runControl(TetherControl.Action.STATUS);
     }
 
@@ -134,159 +125,67 @@ public final class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    private View createScreen() {
-        Configuration config = getResources().getConfiguration();
-        float fontScale = Math.max(1f, config.fontScale);
-        // Short screens and large text trade the open plate for scrollable, tighter spacing.
-        boolean compact = config.screenHeightDp / fontScale < 600;
-        int side = config.screenWidthDp < 340 ? 16 : 24;
-        int top = Math.max(compact ? 40 : 64, Math.min(120, Math.round(config.screenHeightDp * 0.155f / fontScale)));
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && statusMode != STATUS_SAMSUNG) hideStatusBar();
+    }
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setBackgroundColor(tones.plate);
-        LinearLayout content = column();
-        content.setPadding(dp(side), 0, dp(side), dp(compact ? 16 : 24));
-        scroll.addView(content);
+    private void hideStatusBar() {
+        View decor = getWindow().getDecorView();
+        decor.setSystemUiVisibility(decor.getSystemUiVisibility()
+            | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+    }
 
-        FrameLayout head = new FrameLayout(this);
-        Icon menu = new Icon(this, Icon.MENU, tones.muted);
-        menu.setContentDescription("PocketOS options");
-        menu.setBackground(touch(tones.ink, 24));
-        menu.setFocusable(true);
-        menu.setOnClickListener(this::showOptions);
-        FrameLayout.LayoutParams menuLayout = new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END | Gravity.TOP);
-        menuLayout.topMargin = dp(8);
-        menuLayout.setMarginEnd(-dp(12));
-        head.addView(menu, menuLayout);
-        content.addView(head, new LinearLayout.LayoutParams(-1, dp(top)));
-
-        wordmark = plexLabel("PocketOS_", 30, tones.ink);
-        wordmark.setLetterSpacing(-0.01f);
-        wordmark.setContentDescription("PocketOS");
-        wordmark.setAccessibilityHeading(true);
-        wordmark.setGravity(Gravity.CENTER);
-        wordmark.setMaxLines(1);
-        wordmark.setAutoSizeTextTypeUniformWithConfiguration(16, 30, 1, TypedValue.COMPLEX_UNIT_SP);
-        content.addView(wordmark, new LinearLayout.LayoutParams(-1, -2));
-
-        addSpacer(content, compact ? 32 : 48, 1f);
-
-        // Hotspot: an engraved label, the rocker, then one readout line.
-        content.addView(engraving("Hotspot"));
-        hotspotSwitch = new Panel.Rocker(this, tones, plex);
-        hotspotSwitch.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        hotspotSwitch.setOnClickListener(v -> {
-            int touched = hotspotSwitch.takeTouchedSide();
-            // A tap on the half already pressed in leaves the hotspot as it is, like a physical rocker.
-            if (touched == Panel.NONE || (touched == Panel.ON) != hotspotSwitch.isChecked()) toggleHotspot();
-        });
-        add(content, hotspotSwitch, 10);
-        hotspotStatus = plexLabel("", 13, tones.muted);
-        hotspotStatus.setLineSpacing(dp(3), 1f);
-        add(content, hotspotStatus, 12);
-        feedback = label("", 14, false, tones.ink);
-        feedback.setLineSpacing(dp(3), 1f);
-        feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        feedback.setVisibility(View.GONE);
-        add(content, feedback, 8);
-
-        // Device readings: battery and measured mobile data, aligned on one row.
-        LinearLayout readings = row();
-        readings.setGravity(Gravity.TOP);
-        boolean stack = config.screenWidthDp / config.fontScale < 230;
-        LinearLayout values = stack ? column() : row();
-        values.setGravity(Gravity.TOP);
-        batteryValue = addReading(values, "Battery", null);
-        dataValue = addReading(values, "Mobile data", "since boot");
-        readings.addView(values, weight());
-        refresh = new Icon(this, Icon.REFRESH, tones.muted);
-        refresh.setBox(20, 1.8f);
-        refresh.setContentDescription("Refresh readings");
-        refresh.setBackground(touch(tones.ink, 24));
-        refresh.setFocusable(true);
-        refresh.setOnClickListener(v -> {
+    private View createWindowContent(boolean dark) {
+        int statusHeightId = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        int statusHeight = statusHeightId == 0 ? dp(24) : getResources().getDimensionPixelSize(statusHeightId);
+        dashboard = new ObjectDashboard(this, dark, statusHeight, this::showOptions, this::toggleHotspot, () -> {
             showUsage();
             if (directEnabled()) runControl(TetherControl.Action.STATUS);
+        }, () -> launch(new Intent(Intent.ACTION_DIAL)), this::openMessages, this::openTetherSettings);
+        if (statusMode == STATUS_SAMSUNG) return dashboard;
+
+        WindowManager.LayoutParams attributes = getWindow().getAttributes();
+        attributes.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        getWindow().setAttributes(attributes);
+        hideStatusBar();
+
+        LinearLayout window = column();
+        window.setBackgroundColor(paper);
+        LinearLayout top = statusMode == STATUS_POCKETOS ? createStatusBar() : column();
+        top.setMinimumHeight(statusHeight);
+        window.addView(top, new LinearLayout.LayoutParams(-1, -2));
+        window.addView(dashboard, new LinearLayout.LayoutParams(-1, 0, 1));
+        window.setOnApplyWindowInsetsListener((view, insets) -> {
+            DisplayCutout cutout = insets.getDisplayCutout();
+            int insetTop = Math.max(statusHeight, insets.getStableInsetTop());
+            if (cutout != null) insetTop = Math.max(insetTop, cutout.getSafeInsetTop());
+            int left = cutout == null ? 0 : cutout.getSafeInsetLeft();
+            int right = cutout == null ? 0 : cutout.getSafeInsetRight();
+            // Keep the dashboard at the same inset while Samsung's status bar is hidden or revealed.
+            top.setMinimumHeight(insetTop);
+            dashboard.setTopInset(insetTop);
+            view.setPadding(left, 0, right, 0);
+            return insets;
         });
-        LinearLayout.LayoutParams refreshLayout = new LinearLayout.LayoutParams(dp(48), dp(48));
-        refreshLayout.setMarginEnd(-dp(12));
-        readings.addView(refresh, refreshLayout);
-        add(content, readings, compact ? 28 : 40);
-
-        addSpacer(content, compact ? 32 : 40, 1.6f);
-
-        // Shortcuts: three keys set edge to edge in one recessed bank.
-        LinearLayout bank = row();
-        bank.setGravity(Gravity.FILL_VERTICAL);
-        bank.setBackground(shape(tones.seam, 7));
-        bank.setPadding(dp(3), dp(3), dp(3), dp(3));
-        int keyHeight = compact ? 96 : 120;
-        addKey(bank, "Calls", "Calls", Icon.PHONE, keyHeight, () -> launch(new Intent(Intent.ACTION_DIAL)));
-        addKey(bank, "Messages", "Messages", Icon.MESSAGE, keyHeight, this::openMessages);
-        addKey(bank, "USB", "USB tethering", Icon.USB, keyHeight, this::openTetherSettings);
-        content.addView(bank, new LinearLayout.LayoutParams(-1, -2));
-        return scroll;
+        return window;
     }
 
-    private void addSpacer(LinearLayout parent, int minimum, float share) {
-        View space = new View(this);
-        space.setMinimumHeight(dp(minimum));
-        parent.addView(space, new LinearLayout.LayoutParams(-1, 0, share));
-    }
-
-    private TextView engraving(String text) {
-        TextView view = plexLabel(text, 11, tones.muted);
-        view.setAllCaps(true);
-        view.setLetterSpacing(0.14f);
-        return view;
-    }
-
-    private TextView addReading(LinearLayout group, String title, String note) {
-        LinearLayout box = column();
-        box.setScreenReaderFocusable(true);
-        box.addView(engraving(title));
-        TextView value = plexLabel("—", 26, tones.ink);
-        value.setFontFeatureSettings("tnum");
-        value.setLetterSpacing(-0.01f);
-        add(box, value, 8);
-        if (note != null) add(box, label(note, 13, false, tones.muted), 4);
-        if (group.getOrientation() == LinearLayout.VERTICAL) {
-            add(group, box, group.getChildCount() == 0 ? 0 : 16);
-        } else {
-            box.setPadding(0, 0, dp(12), 0);
-            group.addView(box, weight());
-        }
-        return value;
-    }
-
-    private void addKey(LinearLayout bank, String title, String name, int icon, int height, Runnable action) {
-        Panel.KeyFace face = new Panel.KeyFace(tones, getResources().getDisplayMetrics().density);
-        Panel.Key key = new Panel.Key(this, face);
-        key.setGravity(Gravity.CENTER);
-        key.setMinimumHeight(dp(height));
-        key.setPadding(dp(6), dp(14), dp(6), dp(14) + Math.round(face.lip()));
-        key.setContentDescription(name);
-        key.setOnClickListener(v -> action.run());
-        Icon mark = new Icon(this, icon, tones.ink);
-        mark.setBox(26, 1.5f);
-        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        key.addView(mark, new LinearLayout.LayoutParams(dp(32), dp(32)));
-        TextView text = engraving(title);
-        text.setTextColor(tones.ink);
-        text.setGravity(Gravity.CENTER);
-        text.setLetterSpacing(0.1f);
-        // Large text keeps whole words: the label scales down only as far as its 1.0× size to fit the key.
-        float scale = Math.max(1f, getResources().getConfiguration().fontScale);
-        text.setMaxLines(1);
-        text.setAutoSizeTextTypeUniformWithConfiguration(11, Math.max(12, Math.round(11 * scale)), 1, TypedValue.COMPLEX_UNIT_DIP);
-        text.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        LinearLayout.LayoutParams textLayout = new LinearLayout.LayoutParams(-1, -2);
-        textLayout.topMargin = dp(12);
-        key.addView(text, textLayout);
-        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(0, -1, 1);
-        if (bank.getChildCount() > 0) layout.setMarginStart(dp(3));
-        bank.addView(key, layout);
+    private LinearLayout createStatusBar() {
+        LinearLayout bar = row();
+        bar.setPadding(dp(24), 0, dp(24), 0);
+        TextClock clock = new TextClock(this);
+        clock.setTypeface(plex);
+        clock.setTextSize(12);
+        clock.setTextColor(ink);
+        clock.setIncludeFontPadding(false);
+        clock.setMaxLines(1);
+        bar.addView(clock, weight());
+        statusBattery = plexLabel("—", 12, ink);
+        statusBattery.setGravity(Gravity.END);
+        bar.addView(statusBattery, weight());
+        return bar;
     }
 
     private TextView plexLabel(String value, int size, int color) {
@@ -301,6 +200,14 @@ public final class MainActivity extends Activity {
 
     private void showOptions(View anchor) {
         PopupMenu menu = new PopupMenu(this, anchor);
+        menu.getMenu().add("Trusted places").setOnMenuItemClickListener(item -> {
+            launch(new Intent(this, PocketSettingsActivity.class));
+            return true;
+        });
+        menu.getMenu().add("Lock screen").setOnMenuItemClickListener(item -> {
+            launch(new Intent(this, PocketSettingsActivity.class).putExtra("lock_screen", true));
+            return true;
+        });
         menu.getMenu().add("Appearance").setOnMenuItemClickListener(item -> {
             String current = preferences.getString("appearance", "system");
             String[] values = {"system", "light", "dark"};
@@ -313,10 +220,26 @@ public final class MainActivity extends Activity {
                 }).setNegativeButton("Cancel", null).show();
             return true;
         });
+        menu.getMenu().add("Status bar").setOnMenuItemClickListener(item -> {
+            new AlertDialog.Builder(this).setTitle("Status bar")
+                .setSingleChoiceItems(new String[]{"Hidden", "PocketOS", "Samsung"}, statusMode, (dialog, which) -> {
+                    preferences.edit().putInt("status_bar", which).apply();
+                    dialog.dismiss();
+                    if (which != statusMode) recreate();
+                }).setNegativeButton("Cancel", null).show();
+            return true;
+        });
+        menu.getMenu().add("Navigation bar").setOnMenuItemClickListener(item -> {
+            Intent navigation = new Intent().setClassName(SETTINGS_PACKAGE,
+                SETTINGS_PACKAGE + ".Settings$NavigationBarSettingsActivity");
+            if (!tryLaunch(navigation)) launch(new Intent(Settings.ACTION_DISPLAY_SETTINGS));
+            return true;
+        });
         if (directEnabled()) {
             menu.getMenu().add("Disable hotspot control")
                 .setEnabled(!busy).setOnMenuItemClickListener(item -> {
                     preferences.edit().putBoolean("direct", false).apply();
+                    TrustedPlaces.disable(this);
                     clients = UNKNOWN;
                     hotspotBytes = UNKNOWN;
                     showFeedback("You can revoke the PocketOS grant in Magisk.");
@@ -341,6 +264,7 @@ public final class MainActivity extends Activity {
     }
 
     private void toggleHotspot() {
+        TrustedPlaces.manualOverride(this);
         TetherControl.Action action = ap == AP_ON ? TetherControl.Action.OFF : TetherControl.Action.ON;
         if (busy && pending == TetherControl.Action.STATUS) {
             // A background status check is running; send the request once it reports the current state.
@@ -403,29 +327,13 @@ public final class MainActivity extends Activity {
         else if (ap == AP_DISABLING) status = "Stopping…";
         else if (ap == AP_FAILED) status = "Couldn’t start hotspot";
         else if (ap == UNKNOWN) status = "Status unavailable";
-        else if (ap == AP_ON) status = "Devices " + (clients >= 0 ? Integer.toString(clients) : "—")
-            + " · Traffic " + (hotspotBytes >= 0 ? Formatter.formatShortFileSize(this, hotspotBytes) : "—");
-        else status = wifiBands.isEmpty() ? "Off" : wifiBands;
-        hotspotStatus.setText(status);
-        // Settled readouts are engraved in Plex; sentences about progress or problems stay in the system face.
-        boolean readout = supported && requested == null && (ap == AP_ON || ap == AP_OFF);
-        hotspotStatus.setTypeface(readout ? plex : Typeface.create("sans-serif", Typeface.NORMAL));
-        hotspotStatus.setTextSize(readout ? 13 : 14);
-        // The rocker mirrors the state Android reports; requests never move it ahead of the device.
-        boolean on = ap == AP_ON || ap == AP_ENABLING;
-        hotspotSwitch.setChecked(on);
+        else status = ap == AP_ON ? "On" : "Off";
         boolean settled = supported && requested == null && (ap == AP_ON || ap == AP_OFF);
-        String detail = settled ? wifiBands : status;
-        hotspotSwitch.setContentDescription(detail.isEmpty() ? "Mobile hotspot" : "Mobile hotspot, " + detail);
         boolean canChange = supported && !changing && requested == null;
-        hotspotSwitch.setEnabled(canChange);
-        hotspotSwitch.setAlpha(canChange ? 1f : 0.55f);
-        refresh.setEnabled(!busy);
-        refresh.setAlpha(busy ? 0.5f : 1f);
-        // The wordmark's cursor doubles as a quiet hotspot indicator.
-        SpannableString mark = new SpannableString("PocketOS_");
-        mark.setSpan(new ForegroundColorSpan(ap == AP_ON ? tones.accent : tones.muted), 8, 9, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        wordmark.setText(mark);
+        dashboard.showHotspot(ap == AP_ON, canChange, status, settled ? wifiBands : status, busy);
+        dashboard.showClients(ap == AP_ON ? clients : UNKNOWN);
+        dashboard.showTraffic(ap == AP_ON && hotspotBytes >= 0
+            ? Formatter.formatShortFileSize(this, hotspotBytes) : "\u2013");
     }
 
     private void runControl(TetherControl.Action action) {
@@ -512,13 +420,15 @@ public final class MainActivity extends Activity {
     private void showBattery(Intent reading) {
         int level = reading.getIntExtra(BatteryManager.EXTRA_LEVEL, UNKNOWN);
         int scale = reading.getIntExtra(BatteryManager.EXTRA_SCALE, UNKNOWN);
-        batteryValue.setText(level >= 0 && scale > 0 ? Math.round(100f * level / scale) + "%" : "—");
+        String charge = level >= 0 && scale > 0 ? Math.round(100f * level / scale) + "%" : "—";
+        dashboard.showBattery(charge);
+        if (statusBattery != null) statusBattery.setText(charge);
     }
 
     private void showUsage() {
         long rx = TrafficStats.getMobileRxBytes();
         long tx = TrafficStats.getMobileTxBytes();
-        dataValue.setText(rx < 0 || tx < 0 ? "—" : Formatter.formatShortFileSize(this, rx + tx));
+        dashboard.showMobile(rx < 0 || tx < 0 ? "—" : Formatter.formatShortFileSize(this, rx + tx));
     }
 
     private void showFontLicense() {
@@ -526,18 +436,29 @@ public final class MainActivity extends Activity {
         try (InputStream in = getResources().openRawResource(R.raw.font_license)) {
             BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
             // Reflow the license's hard-wrapped lines into paragraphs for a narrow screen.
-            boolean open = false;
+            boolean open = false, ruled = false;
             for (String line; (line = reader.readLine()) != null; ) {
                 line = line.trim();
                 if (line.isEmpty()) { text.append(open ? "\n\n" : ""); open = false; continue; }
-                if (open) text.append(line.startsWith("-") || line.matches("^\\d+\\).*") ? "\n" : " ");
+                boolean rule = line.startsWith("-");
+                if (open) text.append(rule || ruled || line.matches("^\\d+\\).*") ? "\n" : " ");
+                ruled = rule;
                 text.append(line);
                 open = true;
             }
         } catch (IOException unavailable) {
             text.append("IBM Plex Mono is licensed under the SIL Open Font License, Version 1.1.");
         }
-        TextView body = label(text.toString(), 13, false, tones.ink);
+        for (int license : new int[]{R.raw.instrument_sans_license, R.raw.instrument_serif_license}) {
+            try (InputStream in = getResources().openRawResource(license);
+                    BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+                text.append("\n\n");
+                for (String line; (line = reader.readLine()) != null; ) text.append(line).append('\n');
+            } catch (IOException unavailable) {
+                text.append("\nInstrument Sans and Instrument Serif use the SIL Open Font License 1.1.");
+            }
+        }
+        TextView body = label(text.toString(), 13, false, ink);
         body.setPadding(dp(24), dp(16), dp(24), dp(16));
         body.setTextIsSelectable(true);
         ScrollView scroll = new ScrollView(this);
@@ -547,8 +468,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showFeedback(String message) {
-        feedback.setText(message);
-        feedback.setVisibility(message == null ? View.GONE : View.VISIBLE);
+        dashboard.showFeedback(message);
     }
 
     private TextView label(String value, int size, boolean strong, int color) {
@@ -559,12 +479,6 @@ public final class MainActivity extends Activity {
         view.setTypeface(Typeface.create(strong ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
         view.setIncludeFontPadding(false);
         return view;
-    }
-
-    private void add(LinearLayout parent, View child, int space) {
-        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
-        layout.topMargin = dp(space);
-        parent.addView(child, layout);
     }
 
     private LinearLayout row() {
@@ -582,19 +496,6 @@ public final class MainActivity extends Activity {
 
     private LinearLayout.LayoutParams weight() { return new LinearLayout.LayoutParams(0, -2, 1); }
 
-    private RippleDrawable touch(int foreground, int radius) {
-        ColorStateList ripple = ColorStateList.valueOf((foreground & 0x00FFFFFF) | 0x30000000);
-        return new RippleDrawable(ripple, null, shape(Color.WHITE, radius));
-    }
-
-    private GradientDrawable shape(int color, int radius) {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(color);
-        drawable.setCornerRadius(dp(radius));
-        return drawable;
-    }
-
-    private static int tone(String value) { return Color.parseColor("#" + value); }
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
 
 }
