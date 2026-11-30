@@ -6,7 +6,7 @@ On Windows, install JDK 17, Android SDK Platform 29, and Android Build Tools 35.
 ./launcher/Build.ps1 -Jdk 'C:\path\to\jdk-17' -AndroidJar 'C:\path\to\sdk\platforms\android-29\android.jar' -BuildTools 'C:\path\to\sdk\build-tools\35.0.0'
 ```
 
-The script compiles Java and resources, then aligns, signs, and verifies the APK in `out/`. The Android version and code come from the [manifest](../launcher/src/main/AndroidManifest.xml).
+The script compiles Java and resources, then aligns, signs, and verifies the APK in `out/`. The [manifest](../launcher/src/main/AndroidManifest.xml) sets the release version and SDK levels. Check the [tested device](../README.md#compatibility) before installing.
 
 The default local toolchain directory is `%LOCALAPPDATA%\PocketOS\toolchain`. The script looks for `jdk-17*`, `android-10/android.jar`, and `android-15/` there when paths are omitted.
 

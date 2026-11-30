@@ -1,8 +1,8 @@
 # Recovery
 
-## Return to Samsung Home
+## Return to the stock launcher
 
-Open **PocketOS options → Choose home app** and select Samsung Home. If you applied a PocketOS lock wallpaper, restore it from **Lock screen** before uninstalling. Turn off Trusted Places automation and revoke PocketOS’s Magisk grant if you’re removing the app.
+Open **PocketOS options → Choose home app** and select your previous launcher. If you applied a PocketOS lock wallpaper, restore it from **Lock screen** before uninstalling. Turn off Trusted Places automation and revoke PocketOS’s Magisk grant if you’re removing the app.
 
 ## Install 0.1.7 over 0.3.1
 

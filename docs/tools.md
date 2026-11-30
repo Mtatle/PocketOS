@@ -1,6 +1,6 @@
 # Device tools
 
-The PowerShell tools use one authorized ADB device over USB. Make sure the phone works with stock calls, messaging, and tethering before trying changes.
+The PowerShell tools use one authorized ADB device over USB. Use them on the [tested firmware](../README.md#compatibility). Diagnostics depend on the firmware’s output and interface names. Package, module, and power-profile changes are guarded by firmware checks. Verify stock calls, messaging, and tethering before trying changes.
 
 | Tool | Use |
 | --- | --- |

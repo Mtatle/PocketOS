@@ -1,0 +1,16 @@
+# Device portability
+
+See [Compatibility](../README.md#compatibility) for the tested hardware and firmware. The [manifest](../launcher/src/main/AndroidManifest.xml) sets both the minimum and target SDK to API 29. Start ports with the dashboard, Home intent, dialer and messaging shortcuts, and standard battery and mobile data readings. Add optional features as each capability is verified.
+
+| Area | Current dependency | What a port needs |
+| --- | --- | --- |
+| Hotspot control | [TetherControl](../launcher/src/main/java/os/pocket/home/TetherControl.java) gates by model, firmware, and SDK. [TetherHelper](../launcher/src/main/java/os/pocket/home/TetherHelper.java) uses Magisk and hidden tethering Binder calls. | Keep the existing firmware guard and carrier provisioning. Select a verified backend per build and fall back to system settings where direct control is unavailable. |
+| Hotspot readings | [MainActivity](../launcher/src/main/java/os/pocket/home/MainActivity.java) reads a hidden Wi-Fi state method and broadcast. The helper uses a hidden client callback and reads counters from `swlan0`. | Put state, clients, and traffic behind the same backend. Resolve the actual tether interface and show unavailable readings explicitly. |
+| System settings | [MainActivity](../launcher/src/main/java/os/pocket/home/MainActivity.java) and [PocketSettingsActivity](../launcher/src/main/java/os/pocket/home/PocketSettingsActivity.java) open vendor Settings activities for tethering, navigation, and lock-screen controls. | Prefer public Android intents and resolve them before launch. Keep vendor shortcuts in the device adapter. |
+| Trusted Places | [TrustedPlaces](../launcher/src/main/java/os/pocket/home/TrustedPlaces.java) assumes the current hotspot backend and uses proximity alerts, background location, and a settling alarm. | Keep geofence decisions separate from tethering. Verify permission prompts, alarm delivery, and reboot recovery on the target Android version. |
+| Display and wallpaper | [ObjectDashboard](../launcher/src/main/java/os/pocket/home/ObjectDashboard.java) uses reference layout and font metrics. [LockTheme](../launcher/src/main/java/os/pocket/home/LockTheme.java) creates a 720 × 1560 bitmap and relies on reading the old wallpaper for restore. | Check insets, density, and text scaling. Adapt to the display and offer wallpaper changes only with a verified restore path. |
+| Device tools | [PowerShell tools](../tools/) use firmware allowlists, a Magisk module path, version-specific diagnostic output, and interface names such as `rmnet0` or RNDIS. | Keep mutating tools firmware-scoped. Separate diagnostic parsing and transport discovery from the device profiles. |
+
+Before listing another phone, verify Home selection, calls and messages, settings fallbacks, live tethering with a client, and rollback on physical hardware. Verify Trusted Places after sleep and reboot before listing automation as supported.
+
+Android documents the [limits on hidden interfaces](https://developer.android.com/guide/app-compatibility/restrictions-non-sdk-interfaces), [tethering APIs](https://developer.android.com/reference/android/net/TetheringManager), and [lock wallpaper access](https://developer.android.com/reference/android/app/WallpaperManager).
