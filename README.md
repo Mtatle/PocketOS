@@ -25,4 +25,10 @@ The **Samsung Galaxy A20 (SM-A205F)** on **Android 10** firmware **A205FXXU7BTD3
 2. On a compatible phone, enable USB debugging, connect it, and run `adb install -r PocketOS-0.3.1.apk`.
 3. Open PocketOS and choose **PocketOS options → Choose home app**. For direct hotspot control, approve the Magisk request on first use.
 
+## Roadmap
+
+- [ ] **Universal mode** — core features on more Android devices, without root.
+- [ ] **Enhanced mode** — root-powered hotspot controls and automation across supported devices.
+- [ ] **Device profiles** — optional, device-specific debloating and power optimization.
+
 [Using PocketOS](docs/usage.md) · [Build from source](docs/build.md) · [Recovery](docs/recovery.md) · [Credits](docs/credits.md)
